@@ -195,9 +195,12 @@ namespace Google.XR.XDTK {
         }
 
         public void ParseStandardData(string message) {
-            string[] strings = message.Split(',');
+            if (string.IsNullOrEmpty(message)) return;
 
-            long timeStamp = long.Parse(strings[0]);
+            string[] strings = message.Split(',');
+            if (strings.Length < 2) return;
+
+            if (!long.TryParse(strings[0], out _)) return;
             string[] data = strings[1..strings.Length];
 
             string header = data[0];
@@ -208,10 +211,10 @@ namespace Google.XR.XDTK {
             {
                 #region RAWTOUCH
                 case "TOUCH_DOWN":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
+                    if (data.Length < 2 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!SaveTouchInfo(data)) return;
                     isTouched[touchID] = true;
-                    SaveTouchInfo(data);
 
                     // queue event
                     deviceEvent.eventType = EventType.TouchDown;
@@ -221,10 +224,10 @@ namespace Google.XR.XDTK {
                     break;
 
                 case "TOUCH_UP":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
+                    if (data.Length < 2 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!SaveTouchInfo(data)) return;
                     isTouched[touchID] = false;
-                    SaveTouchInfo(data);
                     
                     // queue event
                     deviceEvent.eventType = EventType.TouchUp;
@@ -234,10 +237,10 @@ namespace Google.XR.XDTK {
                     break;
 
                 case "TOUCH_MOVE":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
+                    if (data.Length < 2 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!SaveTouchInfo(data)) return;
                     isTouched[touchID] = true;
-                    SaveTouchInfo(data);
                     
                     // queue event
                     deviceEvent.eventType = EventType.TouchMove;
@@ -249,9 +252,10 @@ namespace Google.XR.XDTK {
 
                 #region TOUCHGESTURES
                 case "TAP":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
-                    TapCount = int.Parse(data[2]);
+                    if (data.Length < 3 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!int.TryParse(data[2], out int tapCount)) return;
+                    TapCount = tapCount;
                     
                     // queue event
                     deviceEvent.eventType = EventType.Tap;
@@ -261,9 +265,10 @@ namespace Google.XR.XDTK {
                     break;
                 
                 case "TAPCONFIRMED":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
-                    TapCount = int.Parse(data[2]);
+                    if (data.Length < 3 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!int.TryParse(data[2], out int tapConfirmedCount)) return;
+                    TapCount = tapConfirmedCount;
                     
                     // queue event
                     deviceEvent.eventType = EventType.TapConfirmed;
@@ -273,9 +278,10 @@ namespace Google.XR.XDTK {
                     break;
                 
                 case "DOUBLETAP":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
-                    TapCount = int.Parse(data[2]);
+                    if (data.Length < 3 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
+                    if (!int.TryParse(data[2], out int doubleTapCount)) return;
+                    TapCount = doubleTapCount;
                     
                     // queue event
                     deviceEvent.eventType = EventType.DoubleTap;
@@ -285,8 +291,8 @@ namespace Google.XR.XDTK {
                     break;
 
                 case "LONGPRESS":
-                    touchID = int.Parse(data[1]);
-                    if (touchID >= maxNumberOfTouchIDs) return;
+                    if (data.Length < 2 || !int.TryParse(data[1], out touchID)) return;
+                    if (touchID < 0 || touchID >= maxNumberOfTouchIDs) return;
                     
                     // queue event
                     deviceEvent.eventType = EventType.LongPress;
@@ -464,31 +470,46 @@ namespace Google.XR.XDTK {
             Debug.Log("[Device " + ID.ToString() + "] Received message: " + message);
         }
 
-        private void SaveTouchInfo(string[] data) {
-            // get touch ID
-            var touchID = int.Parse(data[1]);
+        private bool SaveTouchInfo(string[] data) {
+            if (data == null || data.Length < 9) {
+                return false;
+            }
 
-            // if touchID is too large, break
-            if (touchID >= maxNumberOfTouchIDs) {
-                return;
+            // get touch ID
+            if (!int.TryParse(data[1], out var touchID)) {
+                return false;
+            }
+
+            // if touchID is out of range, break
+            if (touchID < 0 || touchID >= maxNumberOfTouchIDs) {
+                return false;
+            }
+
+            if (!float.TryParse(data[2], out float posX) ||
+                !float.TryParse(data[3], out float posY) ||
+                !float.TryParse(data[4], out float touchSize) ||
+                !float.TryParse(data[5], out float pressure) ||
+                !float.TryParse(data[6], out float deltaX) ||
+                !float.TryParse(data[7], out float deltaY) ||
+                !int.TryParse(data[8], out int toolValue)) {
+                return false;
             }
 
             // save positions
-            TouchPos[touchID] = new Vector2(float.Parse(data[2]), 
-                                            float.Parse(data[3]));
+            TouchPos[touchID] = new Vector2(posX, posY);
 
             // save size and pressure
-            TouchSize[touchID] = float.Parse(data[4]);
-            Pressure = float.Parse(data[5]);
+            TouchSize[touchID] = touchSize;
+            Pressure = pressure;
 
             // save deltas
-            TouchDelta[touchID] = new Vector2(float.Parse(data[6]), 
-                                            float.Parse(data[7]));
+            TouchDelta[touchID] = new Vector2(deltaX, deltaY);
 
             // save tool (cast to ToolType based on enum)
             // 0 is Touch
             // 1 is Pen
-            ToolType = (Tool) (int.Parse(data[8]) - 1);
+            ToolType = (Tool) (toolValue - 1);
+            return true;
         }
 
         private Quaternion convertAndroidToUnityQuaternion(Quaternion androidQuat, string sensor = null) {
