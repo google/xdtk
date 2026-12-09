@@ -91,11 +91,15 @@ public class Transceiver {
                           recvPacket.getData(), 0, recvPacket.getLength(), StandardCharsets.UTF_8);
                   Log.d(TAG, "Received: " + receivedMessage);
 
-                  // give message back up to communication handler to parse...
-                  communicationHandler.parseReceivedMessage(receivedMessage);
-
-                  // Reset the packet length for the next receive
+                  // Reset the packet length for the next receive before parsing
                   recvPacket.setLength(recvBuffer.length);
+
+                  // give message back up to communication handler to parse...
+                  try {
+                    communicationHandler.parseReceivedMessage(receivedMessage);
+                  } catch (RuntimeException e) {
+                    Log.w(TAG, "Failed to parse received message: " + receivedMessage, e);
+                  }
                 } catch (IOException e) {
                   e.printStackTrace();
                   // If an exception occurs, stop running

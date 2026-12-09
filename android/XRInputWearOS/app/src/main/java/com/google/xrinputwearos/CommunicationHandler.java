@@ -23,6 +23,7 @@ import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.ScaleGestureDetector;
 // import com.google.ar.core.Pose;
 import java.util.Locale;
@@ -30,6 +31,7 @@ import java.util.Timer;
 import java.util.TimerTask;
 
 public class CommunicationHandler {
+  private static final String TAG = CommunicationHandler.class.getSimpleName();
   private Transceiver transceiver;
   private final int sendPort = 5555;
   private final int receivePort = 5556;
@@ -382,6 +384,9 @@ public class CommunicationHandler {
 
   /** Receive Messages */
   public void parseReceivedMessage(String message) {
+    if (message == null || message.isEmpty()) {
+      return;
+    }
     String[] messageParts = message.split(",");
 
     // Ensure there's at least one element in the array
@@ -408,29 +413,49 @@ public class CommunicationHandler {
           sendDeviceInfo();
           break;
 
-
         case "HAPTICS_CLICK":
-          vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
+          if (vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
+          }
           break;
 
         case "HAPTICS_DOUBLE_CLICK":
-          vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK));
+          if (vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK));
+          }
           break;
 
         case "HAPTICS_HEAVY_CLICK":
-          vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK));
+          if (vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK));
+          }
           break;
 
         case "HAPTICS_TICK":
-          vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK));
+          if (vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK));
+          }
           break;
 
         case "HAPTICS_ONESHOT":
-          long millis = Long.parseLong(messageParts[1]);
-          int amplitude = Integer.parseInt(messageParts[2]);
+          if (messageParts.length < 3) {
+            Log.w(TAG, "Ignoring malformed HAPTICS_ONESHOT: " + message);
+            break;
+          }
+          long millis;
+          int amplitude;
+          try {
+            millis = Long.parseLong(messageParts[1]);
+            amplitude = Integer.parseInt(messageParts[2]);
+          } catch (NumberFormatException e) {
+            Log.w(TAG, "Ignoring malformed HAPTICS_ONESHOT: " + message);
+            break;
+          }
           if (millis <= 0) break;
-          if (amplitude < 0 || amplitude > 255) break;
-          vibrator.vibrate(VibrationEffect.createOneShot(millis,amplitude));
+          if (amplitude <= 0 || amplitude > 255) break;
+          if (vibrator != null) {
+            vibrator.vibrate(VibrationEffect.createOneShot(millis, amplitude));
+          }
           break;
       }
     }
