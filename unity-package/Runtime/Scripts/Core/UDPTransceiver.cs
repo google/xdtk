@@ -33,6 +33,7 @@ namespace Google.XR.XDTK {
         private byte[] receivedBytes;
         private string receivedString;
         private string receivedIPaddress;
+        private volatile bool isClosing = false;
 
         // Sender variables (TX)
         private  int senderPort = 5556;
@@ -148,38 +149,62 @@ namespace Google.XR.XDTK {
         // "Message received" callback (Android --> Unity)
         void ReceivedUDPPacket(System.IAsyncResult result)
         {
-            // Convert message to string
-            receivedBytes = receiver.EndReceive(result, ref receiverIP);
-            receivedString = System.Text.Encoding.UTF8.GetString(receivedBytes);
-            receivedIPaddress = receiverIP.Address.ToString();
-            if (debugPrint) Debug.Log("[UDPTransceiver] Received message: " + receivedString);
+            if (isClosing || receiver == null) return;
 
-            // Handle device discovery
-            if (!registeredAddresses.Contains(receivedIPaddress)) {
-                // If  we haven't heard from this device before, handle adding it
-                Debug.Log("[UDPTransceiver] Attempting to add device: " + receivedIPaddress);
-                HandleAddDevice(receivedString,receivedIPaddress);
-            } 
-            
-            if (registeredAddresses.Contains(receivedIPaddress)) {
-                // Route message to proper device script
-                base.RouteMessageToDevice(receivedString,receivedIPaddress);
+            bool rearm = true;
+            try {
+                // Convert message to string
+                receivedBytes = receiver.EndReceive(result, ref receiverIP);
+                receivedString = System.Text.Encoding.UTF8.GetString(receivedBytes);
+                receivedIPaddress = receiverIP.Address.ToString();
+                if (debugPrint) Debug.Log("[UDPTransceiver] Received message: " + receivedString);
 
-                // Send HEARTBEAT back to sender
-                SendMessage("HEARTBEAT", receivedIPaddress);
+                // Handle device discovery
+                if (!registeredAddresses.Contains(receivedIPaddress)) {
+                    // If we haven't heard from this device before, handle adding it
+                    Debug.Log("[UDPTransceiver] Attempting to add device: " + receivedIPaddress);
+                    HandleAddDevice(receivedString, receivedIPaddress);
+                }
+
+                if (registeredAddresses.Contains(receivedIPaddress)) {
+                    // Route message to proper device script
+                    base.RouteMessageToDevice(receivedString, receivedIPaddress);
+
+                    // Send HEARTBEAT back to sender
+                    SendMessage("HEARTBEAT", receivedIPaddress);
+                }
+            } catch (System.ObjectDisposedException) {
+                // Socket closed during shutdown; do not re-arm receive.
+                rearm = false;
+            } catch (System.Exception e) {
+                if (!isClosing) {
+                    Debug.LogWarning("[UDPTransceiver] Failed to process UDP packet: " + e.Message);
+                }
+            } finally {
+                if (rearm && !isClosing && receiver != null) {
+                    try {
+                        receiver.BeginReceive(AC, obj);
+                    } catch (System.ObjectDisposedException) {
+                        // Socket closed during shutdown.
+                    } catch (SocketException e) {
+                        if (!isClosing) {
+                            Debug.LogWarning("[UDPTransceiver] Failed to restart UDP receive: " + e.Message);
+                        }
+                    }
+                }
             }
-
-            receiver.BeginReceive(AC, obj);
         }
 
         // Add 
         void HandleAddDevice(string message, string address) {
+            if (string.IsNullOrEmpty(message)) return;
+
             // parse message
             string[] strings = message.Split(',');
-            long timeStamp = long.Parse(strings[0]);
+            if (strings.Length < 2) return;
+            if (!long.TryParse(strings[0], out _)) return;
 
             // get message header
-            if (!(strings.Length > 1)) return;
             string header = strings[1];
 
             // if this is a DEVICE_INFO message, add the device
@@ -299,6 +324,7 @@ namespace Google.XR.XDTK {
 
         void OnDestroy()
         {
+            isClosing = true;
             receiver?.Close();
             sender?.Close();
         }
